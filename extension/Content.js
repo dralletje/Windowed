@@ -204,6 +204,13 @@ let themecolor_to_string = (color) => {
   }
 };
 
+// Outside of the template so the message handler can let it through without a user gesture:
+// exiting must always work (Escape does not count as user activation, nor does beforeunload)
+let make_tab_exit_fullscreen = async () => {
+  await go_out_of_fullscreen();
+  send_fullscreen_events();
+};
+
 // Insert requestFullScreen mock
 const code_to_insert_in_page = on_webpage`{
   // Alliases for different browsers
@@ -611,10 +618,7 @@ const code_to_insert_in_page = on_webpage`{
     }
   }}
 
-  let make_tab_exit_fullscreen = ${async () => {
-    await go_out_of_fullscreen();
-    send_fullscreen_events();
-  }}
+  let make_tab_exit_fullscreen = ${make_tab_exit_fullscreen}
 
   let exitFullscreen = async function(original) {
     let windowed_fullscreen = document.querySelector('[data-${fullscreen_active}], [data-${shadowdom_trail}]');
@@ -715,6 +719,18 @@ const code_to_insert_in_page = on_webpage`{
     // Message from frame inside the page (these are tricky not sure if I still know how this works)
     const frame = [...document.querySelectorAll('iframe')].find(x => x.contentWindow === message.source);
     if (frame != null) {
+      // Like native fullscreen: a frame may only take over the page when it is allowed to go fullscreen
+      let frame_allows_fullscreen = frame.allowFullscreen || /(^|;)\\s*fullscreen\\b/.test(frame.allow ?? '');
+      if (!frame_allows_fullscreen) {
+        try {
+          // Same-origin frames are allowed by default
+          frame_allows_fullscreen = frame.contentDocument != null;
+        } catch (err) {}
+      }
+      if (!frame_allows_fullscreen && (message.data?.type === 'enter_inwindow_iframe' || message.data?.type === 'enter_fullscreen_iframe')) {
+        return;
+      }
+
       if (message.data?.type === 'enter_inwindow_iframe') {
         frame.dataset['${fullscreen_select}'] = "true";
         make_tab_go_inwindow();
@@ -1346,9 +1362,27 @@ window.addEventListener("message", async (event) => {
   // We only accept messages from ourselves
   if (event.data == null) return;
   if (event.data.type === "CUSTOM_WINDOWED_FROM_PAGE") {
-    let fn = external_functions[event.data.function_id];
+    let fn = Object.hasOwn(external_functions, event.data.function_id)
+      ? external_functions[event.data.function_id]
+      : null;
     try {
-      let result = await fn(...event.data.args);
+      if (fn == null) {
+        throw new Error(`[Windowed] Unknown function ${event.data.function_id}`);
+      }
+      // Anyone can post this message (the page itself, or any frame on it), so anything
+      // that changes the page or the window needs a user gesture, like native requestFullscreen does.
+      // (User activation also reaches the ancestors of the frame that was clicked.)
+      // Checking and exiting fullscreen never need one.
+      if (
+        fn !== external_functions.is_fullscreen &&
+        fn !== make_tab_exit_fullscreen &&
+        navigator.userActivation?.isActive === false
+      ) {
+        throw new Error(
+          "[Windowed] Fullscreen can only be requested in response to a user gesture",
+        );
+      }
+      let result = await fn(...(event.data.args ?? []));
       // @ts-ignore
       event.source.postMessage(
         {
