@@ -31,10 +31,11 @@ let is_firefox = browser_info_promise.then(
 
 /**
  * @param {import("webextension-polyfill").Windows.Window} window
+ * @param {boolean} incognito Whether the tab that will be moved into it is incognito
  */
-let is_valid_window = (window) => {
+let is_valid_window = (window, incognito) => {
   return (
-    window.incognito === false &&
+    window.incognito === incognito &&
     window.type === "normal" &&
     window.state !== "minimized"
   );
@@ -56,13 +57,14 @@ let firefix_window = async (window_properties) => {
   }
 };
 
-// Get a window to put our tab on: either the last focussed, a random, or none;
+// Get a window to put our tab on: either the last focussed, the one with the fewest tabs, or none;
 // In case of none being found, null is returned and the caller should make a new window himself (with the tab attached)
 /**
  * @param {number} windowId
+ * @param {boolean} incognito Whether the tab that will be moved is incognito
  * @returns {Promise<import("webextension-polyfill").Windows.Window>}
  */
-const get_fallback_window = async (windowId) => {
+const get_fallback_window = async (windowId, incognito) => {
   const first_fallback_window = await browser.windows.getLastFocused({
     // @ts-ignore
     windowTypes: ["normal"],
@@ -70,13 +72,16 @@ const get_fallback_window = async (windowId) => {
 
   if (
     first_fallback_window.id !== windowId &&
-    is_valid_window(first_fallback_window)
+    is_valid_window(first_fallback_window, incognito)
   ) {
     return first_fallback_window;
   } else {
-    const windows = await browser.windows.getAll({ windowTypes: ["normal"] });
+    const windows = await browser.windows.getAll({
+      windowTypes: ["normal"],
+      populate: true,
+    });
     const right_window = windows
-      .filter((x) => is_valid_window(x))
+      .filter((x) => is_valid_window(x, incognito))
       .filter((x) => x.id !== windowId)
       .sort((a, b) => a.tabs.length - b.tabs.length)[0];
 
@@ -301,7 +306,10 @@ onMessage("please_make_me_a_tab_again", async (message, sender) => {
     }
   }
 
-  let fallback_window = await get_fallback_window(sender.tab.windowId);
+  let fallback_window = await get_fallback_window(
+    sender.tab.windowId,
+    sender.tab.incognito
+  );
 
   if (fallback_window) {
     await browser.tabs.move(sender.tab.id, {
