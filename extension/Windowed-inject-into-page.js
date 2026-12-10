@@ -191,6 +191,18 @@
     // Message from frame inside the page (these are tricky not sure if I still know how this works)
     const frame = [...document.querySelectorAll('iframe')].find(x => x.contentWindow === message.source);
     if (frame != null) {
+      // Like native fullscreen: a frame may only take over the page when it is allowed to go fullscreen
+      let frame_allows_fullscreen = frame.allowFullscreen || /(^|;)\s*fullscreen\b/.test(frame.allow ?? '');
+      if (!frame_allows_fullscreen) {
+        try {
+          // Same-origin frames are allowed by default
+          frame_allows_fullscreen = frame.contentDocument != null;
+        } catch (err) {}
+      }
+      if (!frame_allows_fullscreen && (message.data?.type === 'enter_inwindow_iframe' || message.data?.type === 'enter_fullscreen_iframe')) {
+        return;
+      }
+
       if (message.data?.type === 'enter_inwindow_iframe') {
         frame.dataset['windowed_long_id_that_does_not_conflict_select'] = "true";
         make_tab_go_inwindow();
