@@ -124,16 +124,55 @@ let ping_content_script = async (tabId) => {
   }
 };
 
+/** How long to wait for the tab to finish loading before showing the popup anyway */
+let TAB_LOADING_TIMEOUT_MS = 5000;
+
+/**
+ * The tab the popup is currently showing, set by `initialize_page`.
+ * The event listeners below read it, so they only have to be attached once.
+ * @type {import("webextension-polyfill").Tabs.Tab}
+ */
+let current_tab = null;
+
+let $working = document.querySelector(".popup > #working");
+let $form = $working.querySelector("form");
+/** @type {HTMLButtonElement} */
+let $set_as_default_button = $working.querySelector("#set-as-default");
+// @ts-ignore
+let behaviour_input = $form.elements.behaviour;
+// @ts-ignore
+let picture_in_picture_input = $form.elements.picture_in_picture;
+
+/**
+ * Read the config for the tab and update the form and the "set as default" button to match
+ * @param {import("webextension-polyfill").Tabs.Tab} tab
+ */
+let update_form = async (tab) => {
+  let config = await get_host_config(tab);
+
+  document.body.setAttribute("data-mode-selected", config.mode);
+  behaviour_input.value = config.mode;
+  picture_in_picture_input.checked = config.pip;
+  $set_as_default_button.disabled =
+    behaviour_input.value === config.all_mode &&
+    picture_in_picture_input.checked === config.all_pip;
+};
+
 let initialize_page = async () => {
   let tabs = await browser.tabs.query({ active: true, currentWindow: true });
   let tab = tabs[0];
 
-  if (tab.status !== "complete") {
+  // Wait for the tab to finish loading, but not forever:
+  // after a few seconds continue with the tab as it is.
+  let waiting_since = Date.now();
+  while (
+    tab.status !== "complete" &&
+    Date.now() - waiting_since < TAB_LOADING_TIMEOUT_MS
+  ) {
     await new Promise((resolve) => {
       setTimeout(resolve, 100);
     });
-    await initialize_page();
-    return;
+    tab = await browser.tabs.get(tab.id);
   }
 
   let has_contentscript_active =
@@ -145,18 +184,17 @@ let initialize_page = async () => {
       tab.url.match(/^chrome:\/\//) ||
       tab.url.match(/^edge:\/\//) ||
       tab.url.match(/^https?:\/\/chrome\.google\.com/) ||
-      tab.url.match(/^https?:\/\/support\.mozilla\.org/))
+      tab.url.match(/^https?:\/\/support\.mozilla\.org/) ||
+      tab.url.match(/^https?:\/\/addons.mozilla.org/) ||
+      tab.url === "")
   ) {
     await show_html_for("#disabled-because-security");
     return;
   }
 
   if (tab.status === "complete" && has_contentscript_active === false) {
-    let $root = await show_html_for("#need-a-refresh");
-    $root.querySelector(".reload").addEventListener("click", async () => {
-      await browser.tabs.reload(tab.id);
-      await initialize_page();
-    });
+    current_tab = tab;
+    await show_html_for("#need-a-refresh");
     return;
   }
 
@@ -166,56 +204,51 @@ let initialize_page = async () => {
   }
 
   let host = new URL(tab.url).host;
-  let host_mode = `mode(${host})`;
-  let host_pip = `pip(${host})`;
   for (let element of document.querySelectorAll("[data-placeholder=domain]")) {
     element.textContent = host;
   }
 
-  let $root = await show_html_for("#working");
-  let $form = $root.querySelector("form");
-  /** @type {HTMLButtonElement} */
-  let $set_as_default_button = $root.querySelector("#set-as-default");
-  // @ts-ignore
-  let behaviour_input = $form.elements.behaviour;
-  // @ts-ignore
-  let picture_in_picture_input = $form.elements.picture_in_picture;
-
-  let config = await get_host_config(tab);
-
-  document.body.setAttribute("data-mode-selected", config.mode);
-  $set_as_default_button.disabled =
-    behaviour_input.value === config.all_mode &&
-    picture_in_picture_input.checked === config.all_pip;
-
-  $form.addEventListener("input", async (e) => {
-    await browser.storage.sync.set({
-      [host_mode]: behaviour_input.value,
-      [host_pip]: picture_in_picture_input.checked,
-    });
-
-    initialize_page();
-    send_chrome_message({
-      type: "update_windowed_button",
-      id: tab.id,
-    });
-  });
-
-  $set_as_default_button.addEventListener("click", async (e) => {
-    await browser.storage.sync.set({
-      [ALL_MODE]: behaviour_input.value,
-      [ALL_PIP]: picture_in_picture_input.checked,
-    });
-    config = await get_host_config(tab);
-    await send_chrome_message({
-      type: "update_windowed_button",
-      id: tab.id,
-    });
-  });
-
-  behaviour_input.value = config.mode;
-  picture_in_picture_input.checked = config.pip;
+  current_tab = tab;
+  await update_form(tab);
+  await show_html_for("#working");
 };
+
+document
+  .querySelector(".popup > #need-a-refresh .reload")
+  .addEventListener("click", async () => {
+    await browser.tabs.reload(current_tab.id);
+    await initialize_page();
+  });
+
+$form.addEventListener("input", async (e) => {
+  let tab = current_tab;
+  let host = new URL(tab.url).host;
+  await browser.storage.sync.set({
+    [`mode(${host})`]: behaviour_input.value,
+    [`pip(${host})`]: picture_in_picture_input.checked,
+  });
+
+  await update_form(tab);
+  send_chrome_message({
+    type: "update_windowed_button",
+    id: tab.id,
+  });
+});
+
+$set_as_default_button.addEventListener("click", async (e) => {
+  // The button is inside the form, so without this it would submit the form and reload the popup
+  e.preventDefault();
+  let tab = current_tab;
+  await browser.storage.sync.set({
+    [ALL_MODE]: behaviour_input.value,
+    [ALL_PIP]: picture_in_picture_input.checked,
+  });
+  await update_form(tab);
+  await send_chrome_message({
+    type: "update_windowed_button",
+    id: tab.id,
+  });
+});
 
 run(initialize_page);
 
