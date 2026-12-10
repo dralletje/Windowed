@@ -96,10 +96,13 @@
     let windowed_fullscreen = document.querySelector('[data-windowed_long_id_that_does_not_conflict_active], [data-windowed_long_id_that_does_not_conflict_shadowdom]');
 
     if (windowed_fullscreen) {
-      // If the fullscreen element is a frame, tell it to exit fullscreen too
-      if (typeof windowed_fullscreen.postMessage === 'function') {
-        document.fullscreenElement.postMessage.sendMessage({ type: "exit_fullscreen_iframe" });
-      }
+      // If the windowed element is a frame, its own Windowed code has an element in windowed mode too.
+      // (Not windowed_fullscreen itself: that can be a shadow host on the way to the element)
+      let windowed_element = document.querySelector('[data-windowed_long_id_that_does_not_conflict_active]');
+      let windowed_frame_window =
+        windowed_element instanceof HTMLIFrameElement || windowed_element instanceof HTMLObjectElement
+          ? windowed_element.contentWindow
+          : null;
 
       // Reset all the variables to their browser form
       delete window.screen.width;
@@ -111,9 +114,22 @@
       }
 
       await make_tab_exit_fullscreen();
+
+      // Tell the frame to exit too. Only now, after our markers are gone: the frame posts
+      // "exit_fullscreen_iframe" back when it exits, and that must find nothing left to exit here.
+      windowed_frame_window?.postMessage({ type: "WINDOWED-exit-fullscreen" }, "*");
     } else {
       original();
     }
+  }
+
+  
+  let exitFullscreen_from_message = () => {
+    let windowed_fullscreen = document.querySelector('[data-windowed_long_id_that_does_not_conflict_active], [data-windowed_long_id_that_does_not_conflict_shadowdom]');
+    if (windowed_fullscreen == null && document.fullscreenElement == null) {
+      return;
+    }
+    exitFullscreen.call(document, original_exitFullscreen);
   }
 
   
@@ -180,7 +196,7 @@
       }
 
       if (message.data?.type === 'WINDOWED-exit-fullscreen') {
-        exitFullscreen.call(document, original_exitFullscreen);
+        exitFullscreen_from_message();
       }
 
       if (message.data?.type === 'WINDOWED-notify') {
@@ -201,7 +217,7 @@
       }
       if (message.data?.type === 'exit_fullscreen_iframe') {
         // Call my exitFullscreen on the document
-        exitFullscreen.call(document, original_exitFullscreen);
+        exitFullscreen_from_message();
       }
     }
   });
