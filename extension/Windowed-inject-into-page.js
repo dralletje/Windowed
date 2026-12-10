@@ -116,9 +116,39 @@
     }
   }
 
+  // Is there a windowed or in-window fullscreen going on? (Following the shadowdom trail)
+  let has_active_fullscreen = (root = document) => {
+    if (root.querySelector('[data-windowed_long_id_that_does_not_conflict_active]') != null) return true;
+    for (let host of root.querySelectorAll('[data-windowed_long_id_that_does_not_conflict_shadowdom]')) {
+      if (host.shadowRoot != null && has_active_fullscreen(host.shadowRoot)) return true;
+    }
+    return false;
+  }
+
+  // Remove the markers a requestFullscreen put on the page (following the shadowdom trail),
+  // so they don't get picked up by a later requestFullscreen or exitFullscreen
+  let clear_fullscreen_markers = (root = document) => {
+    for (let element of root.querySelectorAll('[data-windowed_long_id_that_does_not_conflict_select]')) {
+      delete element.dataset['windowed_long_id_that_does_not_conflict_select'];
+    }
+    for (let host of root.querySelectorAll('[data-windowed_long_id_that_does_not_conflict_shadowdom]')) {
+      delete host.dataset['windowed_long_id_that_does_not_conflict_shadowdom'];
+      if (host.shadowRoot != null) clear_fullscreen_markers(host.shadowRoot);
+    }
+  }
+
   
+  let MUTATE_last_request_id = 0;
   const requestFullscreen_windowed = async function(original, ...args) {
     const element = this;
+    MUTATE_last_request_id = MUTATE_last_request_id + 1;
+    let request_id = MUTATE_last_request_id;
+
+    // Markers from an earlier request that didn't end in windowed/in-window
+    if (!has_active_fullscreen()) {
+      clear_fullscreen_markers();
+    }
+
     element.dataset['windowed_long_id_that_does_not_conflict_select'] = true;
 
     let shadowroot = element.getRootNode()
@@ -137,6 +167,13 @@
       console.error(err);
       console.error('[Windowed] Something went wrong, so I default to normal fullscreen:', err.stack);
       original();
+    }
+
+    // Windowed and in-window need the markers until they exit, anything else
+    // (nothing, fullscreen, picture-in-picture, an error) is done with them.
+    // Unless a newer requestFullscreen came in, then the markers are its.
+    if (request_id === MUTATE_last_request_id && !has_active_fullscreen()) {
+      clear_fullscreen_markers();
     }
   }
 
