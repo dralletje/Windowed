@@ -95,7 +95,7 @@ const Chrome_Popup_Menubar_Height = 22; // Do `window.outerHeight - window.inner
 
 /**
  * @typedef WindowedMode
- * @type {"fullscreen" | "windowed" | "in-window" | "fullscreen" | "ask"}
+ * @type {"fullscreen" | "windowed" | "in-window" | "ask"}
  */
 
 /**
@@ -352,12 +352,19 @@ let ping_content_script = async (tabId) => {
 /**
  * This looks a bit weird (and honestly it is) but it opens a port to the content script on a page,
  * and then the page knows it should reload it's settings.
- * TODO? Should I close the port?
+ * The content script answers with a ping message, after which the port is closed again.
  * @param {number} tabId
  * @param {any} properties
  */
 let notify_tab_state = async (tabId, properties) => {
   let port = browser.tabs.connect(tabId);
+  port.onMessage.addListener((message) => {
+    port.disconnect();
+  });
+  port.onDisconnect.addListener((p) => {
+    /// Just need to check for errors so chrome doesn't show a warning
+    browser.runtime.lastError;
+  });
   // port.postMessage(JSON.stringify({ method: 'notify', data: properties }))
 };
 

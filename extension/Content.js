@@ -34,6 +34,7 @@ const fullscreen_element_cloned = `${fullscreen_id_namespace}_ugly_hacky_cloned`
 const fullscreen_parent = `${fullscreen_id_namespace}_parent`;
 const body_class = `${fullscreen_id_namespace}_body`;
 const shadowdom_trail = `${fullscreen_id_namespace}_shadowdom`;
+const style_marker = `${fullscreen_id_namespace}_style`;
 
 const max_z_index = "2147483647";
 
@@ -1028,19 +1029,23 @@ let create_style_rule = (root = document) => {
     }
   `;
 
-  let styleEl = document.createElement("style");
-  if (root instanceof ShadowRoot) {
-    root.appendChild(styleEl);
-  } else if (root instanceof Document) {
-    root.head.appendChild(styleEl);
-  } else {
-    throw new Error("[WINDOWED] Could not find a place to put the style");
+  // Only add the style once per root (document or shadow root)
+  if (root.querySelector(`style[data-${style_marker}]`) == null) {
+    let styleEl = document.createElement("style");
+    styleEl.setAttribute(`data-${style_marker}`, "");
+    if (root instanceof ShadowRoot) {
+      root.appendChild(styleEl);
+    } else if (root instanceof Document) {
+      // `head` can be null (document_start, or documents without one)
+      (root.head ?? root.documentElement).appendChild(styleEl);
+    } else {
+      throw new Error("[WINDOWED] Could not find a place to put the style");
+    }
+    styleEl.appendChild(document.createTextNode(css_text));
   }
-  styleEl.appendChild(document.createTextNode(css_text));
 
-  let shadowroot_maybe = root.querySelector(`[data-${shadowdom_trail}`);
-  if (shadowroot_maybe != null) {
-    console.log(`element:`, shadowroot_maybe);
+  let shadowroot_maybe = root.querySelector(`[data-${shadowdom_trail}]`);
+  if (shadowroot_maybe?.shadowRoot != null) {
     create_style_rule(shadowroot_maybe.shadowRoot);
   }
 };

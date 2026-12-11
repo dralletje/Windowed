@@ -33,8 +33,12 @@ async function setupOffscreenDocument(path) {
       justification: "Use window.matchMedia to determine the theme color.",
     });
 
-    await creating;
-    creating = null;
+    try {
+      await creating;
+    } finally {
+      // Reset even when creation failed, so a later call can try again
+      creating = null;
+    }
   }
 }
 
