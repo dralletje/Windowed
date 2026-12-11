@@ -332,11 +332,7 @@ const code_to_insert_in_page = on_webpage`{
         { mode: "ask", pip: false }
       : await get_host_config_local();
     if (pip === true && video_element != null) {
-      video_element.requestPictureInPicture();
-      onEscapePress(() => {
-        // @ts-ignore
-        document.exitPictureInPicture();
-      });
+      enter_picture_in_picture(video_element);
       return "PICTURE-IN-PICTURE";
     }
 
@@ -592,12 +588,7 @@ const code_to_insert_in_page = on_webpage`{
       return "IN-WINDOW";
     }
     if (result === "picture-in-picture") {
-      video_element.requestPictureInPicture();
-
-      onEscapePress(() => {
-        // @ts-ignore
-        document.exitPictureInPicture();
-      });
+      enter_picture_in_picture(video_element);
 
       return "PICTURE-IN-PICTURE";
     }
@@ -1471,6 +1462,35 @@ let onEscapePress = (fn) => {
     window.removeEventListener("keydown", escape_listener);
     window.removeEventListener("keyup", escape_up_listener);
   };
+};
+
+/**
+ * Put the video in picture-in-picture, and exit it on Escape for as long as it is in it.
+ * The Escape listener is removed when picture-in-picture ends or fails to start.
+ * @param {PictureInPictureVideoElement} video_element
+ */
+let enter_picture_in_picture = (video_element) => {
+  // Called before anything else, so it still runs inside the user gesture
+  let pip_promise = video_element.requestPictureInPicture();
+
+  let cleanup = () => {
+    unlisten_to_escape();
+    video_element.removeEventListener("leavepictureinpicture", cleanup);
+  };
+  let unlisten_to_escape = onEscapePress(() => {
+    cleanup();
+    // @ts-ignore
+    if (document.pictureInPictureElement != null) {
+      // @ts-ignore
+      document.exitPictureInPicture().catch(() => {});
+    }
+  });
+  video_element.addEventListener("leavepictureinpicture", cleanup);
+
+  Promise.resolve(pip_promise).catch((error) => {
+    cleanup();
+    console.warn("WINDOWED: Could not enter picture-in-picture", error);
+  });
 };
 
 let current_mode = { mode: "ask", pip: false };
