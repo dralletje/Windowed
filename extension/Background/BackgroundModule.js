@@ -183,7 +183,11 @@ onMessage("get_windowed_config", async (message, sender) => {
 });
 
 onMessage("get_theme", async (message, sender) => {
-  return await browser.theme.getCurrent();
+  // Chrome has no theme API; the popup falls back to its CSS defaults
+  if (browser.theme?.getCurrent == null) {
+    return null;
+  }
+  return await browser.theme.getCurrent(sender.tab?.windowId);
 });
 
 /** Detatch the current tab and put it into a standalone popup window */

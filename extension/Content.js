@@ -1504,6 +1504,11 @@ browser.runtime.onConnect.addListener(async (port) => {
 let theme = null;
 send_chrome_message({
   type: "get_theme",
-}).then((x) => {
-  theme = x;
-});
+})
+  .then((x) => {
+    theme = x;
+  })
+  .catch((error) => {
+    // The theme is optional: the popup has CSS defaults
+    console.warn(`[Windowed] Could not get theme:`, error);
+  });
