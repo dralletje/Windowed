@@ -628,7 +628,7 @@ const code_to_insert_in_page = on_webpage`{
 
       await make_tab_exit_fullscreen();
     } else {
-      original();
+      return original();
     }
   }
 
@@ -652,7 +652,7 @@ const code_to_insert_in_page = on_webpage`{
       // Anything gone wrong, we default to normal fullscreen
       console.error(err);
       console.error('[Windowed] Something went wrong, so I default to normal fullscreen:', err.stack);
-      original();
+      return original();
     }
   }
 
@@ -664,7 +664,7 @@ const code_to_insert_in_page = on_webpage`{
     if (MUTATE_is_windowed_enabled === false) {
       return original()
     } else {
-      requestFullscreen_windowed.call(this, original, ...args);
+      return requestFullscreen_windowed.call(this, original, ...args);
     }
   }
 
