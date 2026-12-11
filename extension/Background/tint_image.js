@@ -20,9 +20,14 @@ let find_and_replace_alpha = (color) => {
       return { color, alpha: 1 };
     }
   } else if (
-    (match = color.replace(/ /g, "").match(/^(#\d\d\d\d\d\d)(\d\d)$/))
+    (match = color
+      .replace(/ /g, "")
+      .match(/^(#[0-9a-f]{6})([0-9a-f]{2})$|^(#[0-9a-f]{3})([0-9a-f])$/i))
   ) {
-    let [fullmatch, before, transparency] = match;
+    let [fullmatch, before_long, transparency_long, before_short, short] =
+      match;
+    let before = before_long ?? before_short;
+    let transparency = transparency_long ?? `${short}${short}`;
     let alpha = Number(`0x${transparency}`) / 255;
     if (!Number.isNaN(alpha)) {
       return {
@@ -53,6 +58,12 @@ export let tint_image = async (url, color) => {
   } else {
     let icon = _color_icon(url, color);
     color_icon_cache.set(identifier, icon);
+    // Don't keep a failed attempt cached, so the next call tries again
+    icon.catch(() => {
+      if (color_icon_cache.get(identifier) === icon) {
+        color_icon_cache.delete(identifier);
+      }
+    });
     return await icon;
   }
 };
@@ -67,7 +78,7 @@ let _color_icon = async (url, _color) => {
   const blob = await fetch(url).then((r) => r.blob());
   const fg = await createImageBitmap(blob);
 
-  let canvas = new OffscreenCanvas(fg.height, fg.width);
+  let canvas = new OffscreenCanvas(fg.width, fg.height);
 
   // Initaliase a 2-dimensional drawing context
   let ctx = canvas.getContext("2d");
